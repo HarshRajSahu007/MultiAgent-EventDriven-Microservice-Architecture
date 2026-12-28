@@ -1,0 +1,22 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files: [alerts.yml]
+
+scrape_configs:
+  - job_name: agent-support
+    static_configs:
+      # Port 9000 serves metrics and nothing else. The public port does not have them.
+      - targets:
+          - gateway:9000
+          - auth:9000
+          - orchestrator:9000
+          - orchestrator-worker:9000
+          - help-agent:9000
+          - orders-agent:9000
+          - kb-tools:9000
+          - orders-tools:9000
+          - guardrails:9000
+          - llm-gateway:9000
+          - audit:9000                                                                                                                                      

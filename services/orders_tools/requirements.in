@@ -1,0 +1,4 @@
+-r ../../common/requirements.in
+mcp<2
+asyncpg
+redis

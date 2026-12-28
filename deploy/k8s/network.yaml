@@ -1,0 +1,227 @@
+# Who may talk to whom. Everything not allowed here is blocked.
+#
+#   internet -> load balancer -> gateway -> auth
+#                                        -> orchestrator (API) -> guardrails
+#   orchestrator-worker (lead agent) -> help-agent   -> kb-tools
+#                                    -> orders-agent -> orders-tools -> database
+#   all agents -> guardrails, llm-gateway -> AI provider (the only way out)
+#
+# Tokens already stop a service from *using* another it should not call. These rules
+# stop it from even *reaching* it: a broken-into help-centre agent cannot open a
+# connection to orders-tools, to the database, or to the internet.
+#
+# This needs a network plugin that enforces policies, such as Cilium or Calico. With one
+# that does not, these rules are accepted and silently ignored. Test yours:
+#   kubectl -n agent-support exec deploy/help-agent -- \
+#     python -c "import socket; socket.create_connection(('orders-tools', 8080), 3)"
+# must end in a timeout.
+
+# ------------------------------------------------------------- public entry point
+# Uses the Gateway API (the ingress-nginx controller was retired in March 2026).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: api }
+spec:
+  parentRefs: [{ name: public, namespace: gateway-system }] # CHANGE: your Gateway, with TLS
+  hostnames: [api.example.com] # CHANGE
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /v1 } }] # nothing else is public
+      backendRefs: [{ name: gateway, port: 8080 }]
+      timeouts: { request: 660s } # event streams stay open while a task runs
+---
+# ------------------------------------------------------------------- the baseline
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: deny-everything }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-name-lookup-and-metrics }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+  ingress:
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } } }]
+      ports: [{ port: 9000 }]
+---
+# ------------------------------------------------------------------ front door
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: gateway }
+spec:
+  podSelector: { matchLabels: { app: gateway } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: gateway-system } } }]
+      ports: [{ port: 8080 }]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: auth } }
+        - podSelector: { matchLabels: { app: orchestrator } }
+      ports: [{ port: 8080 }]
+    - to: [{ ipBlock: { cidr: 10.20.0.0/24 } }] # CHANGE: the subnet of your databases
+      ports: [{ port: 6379 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: auth }
+spec:
+  podSelector: { matchLabels: { app: auth } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: gateway } } }]
+      ports: [{ port: 8080 }]
+  egress:
+    - to: [{ ipBlock: { cidr: 10.20.0.0/24 } }] # CHANGE
+      ports: [{ port: 5432 }, { port: 6379 }]
+---
+# ------------------------------------------------------------------ lead agent
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: orchestrator }
+spec:
+  podSelector: { matchLabels: { app: orchestrator } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: gateway } } }]
+      ports: [{ port: 8080 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: guardrails } } }]
+      ports: [{ port: 8080 }]
+    - to: [{ ipBlock: { cidr: 10.20.0.0/24 } }] # CHANGE
+      ports: [{ port: 5432 }, { port: 6379 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: orchestrator-worker } # nobody calls it: it takes work from the queue
+spec:
+  podSelector: { matchLabels: { app: orchestrator-worker } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: help-agent } }
+        - podSelector: { matchLabels: { app: orders-agent } }
+        - podSelector: { matchLabels: { app: guardrails } }
+        - podSelector: { matchLabels: { app: llm-gateway } }
+      ports: [{ port: 8080 }]
+    - to: [{ ipBlock: { cidr: 10.20.0.0/24 } }] # CHANGE
+      ports: [{ port: 5432 }, { port: 6379 }]
+---
+# ------------------------------------------------------------------ specialists
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: help-agent } # public articles only: no database at all
+spec:
+  podSelector: { matchLabels: { app: help-agent } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: orchestrator-worker } } }]
+      ports: [{ port: 8080 }]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: kb-tools } }
+        - podSelector: { matchLabels: { app: guardrails } }
+        - podSelector: { matchLabels: { app: llm-gateway } }
+      ports: [{ port: 8080 }]
+    - to: [{ ipBlock: { cidr: 10.20.0.0/24 } }] # CHANGE: Redis, for A2A tasks and audit
+      ports: [{ port: 6379 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: orders-agent }
+spec:
+  podSelector: { matchLabels: { app: orders-agent } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: orchestrator-worker } } }]
+      ports: [{ port: 8080 }]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: orders-tools } }
+        - podSelector: { matchLabels: { app: guardrails } }
+        - podSelector: { matchLabels: { app: llm-gateway } }
+      ports: [{ port: 8080 }]
+    - to: [{ ipBlock: { cidr: 10.20.0.0/24 } }] # CHANGE: its memory and its A2A tasks
+      ports: [{ port: 5432 }, { port: 6379 }]
+---
+# ------------------------------------------------------------------ tool servers
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: kb-tools } # answers the help-centre agent, reaches nothing
+spec:
+  podSelector: { matchLabels: { app: kb-tools } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: help-agent } } }]
+      ports: [{ port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: orders-tools } # the only way to the orders data, and only for the orders agent
+spec:
+  podSelector: { matchLabels: { app: orders-tools } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: orders-agent } } }]
+      ports: [{ port: 8080 }]
+  egress:
+    - to: [{ ipBlock: { cidr: 10.20.0.0/24 } }] # CHANGE
+      ports: [{ port: 5432 }, { port: 6379 }]
+---
+# --------------------------------------------------------------- shared services
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: guardrails } # sees text before redaction: no database, no internet
+spec:
+  podSelector: { matchLabels: { app: guardrails } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: orchestrator } }
+        - podSelector: { matchLabels: { app: orchestrator-worker } }
+        - podSelector: { matchLabels: { app: help-agent } }
+        - podSelector: { matchLabels: { app: orders-agent } }
+      ports: [{ port: 8080 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: llm-gateway } } }]
+      ports: [{ port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: llm-gateway } # the only way out to the internet
+spec:
+  podSelector: { matchLabels: { app: llm-gateway } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: orchestrator-worker } }
+        - podSelector: { matchLabels: { app: help-agent } }
+        - podSelector: { matchLabels: { app: orders-agent } }
+        - podSelector: { matchLabels: { app: guardrails } }
+      ports: [{ port: 8080 }]
+  egress:
+    - to: [{ ipBlock: { cidr: 10.20.0.0/24 } }] # CHANGE
+      ports: [{ port: 6379 }]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            # The internet, but nothing private. 169.254.0.0/16 matters most: that is
+            # where clouds hand out credentials to whoever asks from inside.
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10]
+      ports: [{ port: 443 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: audit } # nobody calls it: it only reads from the queue
+spec:
+  podSelector: { matchLabels: { app: audit } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: 10.20.0.0/24 } }] # CHANGE
+      ports: [{ port: 5432 }, { port: 6379 }]

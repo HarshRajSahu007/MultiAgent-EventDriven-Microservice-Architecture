@@ -1,0 +1,8 @@
+# What every service needs (see common/)
+fastapi
+uvicorn
+uvloop
+httptools
+httpx
+pyjwt[crypto]
+prometheus-client

@@ -1,0 +1,71 @@
+# Alerts about what people notice, what costs money, and what looks like an attack.
+# "Processor is busy" is not here: on its own it is not a problem.
+groups:
+  - name: agent-support
+    rules:
+      - alert: ServiceDown
+        expr: up{job="agent-support"} == 0
+        for: 2m
+        annotations:
+          summary: "{{ $labels.instance }} does not answer"
+
+      - alert: PeopleGetErrors
+        expr: |
+          sum(rate(http_requests_total{service="gateway", status=~"5.."}[5m]))
+            / sum(rate(http_requests_total{service="gateway"}[5m])) > 0.02
+        for: 5m
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of all requests fail"
+
+      - alert: TasksFail
+        expr: |
+          sum(rate(lead_tasks_finished_total{result="failed"}[10m]))
+            / sum(rate(lead_tasks_finished_total[10m])) > 0.05
+        for: 10m
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of questions end without an answer"
+
+      - alert: QuestionsWaitInTheQueue
+        expr: max(lead_queue_backlog) > 200
+        for: 3m
+        annotations:
+          summary: "{{ $value }} questions wait for a worker: is the autoscaler stuck, or at its maximum?"
+
+      - alert: AgentsHitTheirLimits
+        expr: sum by (agent, limit) (rate(agent_limits_hit_total[15m])) * 900 > 20
+        for: 15m
+        annotations:
+          summary: "The {{ $labels.agent }} agent keeps hitting its {{ $labels.limit }} limit: a loop, a model change, or an attack"
+
+      - alert: PlantedInstructionsFound
+        expr: sum(increase(guard_decisions_total{stage="tool_result", action="withhold"}[30m])) > 0
+        annotations:
+          summary: "A tool result carried instructions for an AI and was withheld. Find the source in the audit log (action guard.withheld)"
+
+      - alert: ApprovalThatDoesNotFit
+        expr: sum(increase(refunds_refused_total{why="approval_invalid"}[30m])) > 0
+        annotations:
+          summary: "Someone presented an approval for a different refund. Clients never do this: look for a compromised service"
+
+      - alert: ModelIsDown
+        expr: max by (model) (llm_circuit_open) == 1
+        for: 1m
+        annotations:
+          summary: "{{ $labels.model }} keeps failing, so fallbacks are in use"
+
+      - alert: SpendingTooFast
+        expr: sum(increase(llm_cost_usd_total[1h])) * 24 > 800
+        for: 15m
+        annotations:
+          summary: "At this pace the AI bill is {{ $value | humanize }} dollars a day. The limit is 1000."
+
+      - alert: SystemPromptLeaked
+        expr: sum(increase(guard_decisions_total{reason="prompt_leak"}[10m])) > 0
+        annotations:
+          summary: "An answer quoted the agent's instructions. It was stopped; read the audit log"
+
+      - alert: AuditFallsBehind
+        expr: max(audit_queue_length) > 10000
+        for: 5m
+        annotations:
+          summary: "{{ $value | humanize }} audit events are waiting to be stored"

@@ -1,0 +1,24 @@
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+# Besides the usual checks: B finds likely bugs, ASYNC finds blocking calls inside
+# async code, S finds common security mistakes.
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S"]
+ignore = ["B008", "S311"] # FastAPI's Depends() in defaults; random pauses, not secrets
+
+# The formatter wraps code at 100 characters; a long sentence in a string may run to 130.
+[tool.ruff.lint.pycodestyle]
+max-line-length = 130
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+"scripts/*" = ["S"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+cache_dir = "/tmp/pytest-cache" # the test container cannot write next to the code

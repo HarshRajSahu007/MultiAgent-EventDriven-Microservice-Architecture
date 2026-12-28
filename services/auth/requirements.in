@@ -1,0 +1,4 @@
+-r ../../common/requirements.in
+redis
+asyncpg
+argon2-cffi

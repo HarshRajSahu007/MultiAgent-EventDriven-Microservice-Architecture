@@ -1,0 +1,57 @@
+# Added to every Deployment (see kustomization.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: every-deployment }
+spec:
+  revisionHistoryLimit: 5
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 25% } # never less capacity during a deploy
+  template:
+    spec:
+      # These services never talk to Kubernetes, so they do not get a token for it.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001 # lets that user read the mounted secrets
+        seccompProfile: { type: RuntimeDefault }
+      # On a deploy, running tasks and open event streams get time to finish. Workers
+      # that do not finish in time leave their tasks to another worker, which carries
+      # on from the last checkpoint.
+      terminationGracePeriodSeconds: 90
+      # Spread each service over the zones, so that one data centre can fail.
+      topologySpreadConstraints:
+        - topologyKey: topology.kubernetes.io/zone
+          maxSkew: 1
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { part-of: agent-support } }
+          matchLabelKeys: [app]
+      containers:
+        - name: app
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: metrics, containerPort: 9000 }
+          env:
+            - { name: OTEL_INSTRUMENTATION_A2A_SDK_ENABLED, value: "false" }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 6 # a busy minute is not a reason to restart
+          lifecycle:
+            # Leave the load balancer first, then stop taking requests.
+            preStop: { sleep: { seconds: 5 } }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: trust, mountPath: /etc/trust, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: trust, configMap: { name: trust-bundle } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }

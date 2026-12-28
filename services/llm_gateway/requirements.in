@@ -1,0 +1,4 @@
+-r ../../common/requirements.in
+redis
+pyyaml
+anthropic

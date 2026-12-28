@@ -1,0 +1,56 @@
+# Optional Windows/Docker Desktop configuration, after running the migration script.
+# Use together with docker-compose.yml; the default configuration is unchanged.
+services:
+  auth:
+    networks: [host-postgres]
+    environment:
+      DATABASE_URL: postgresql://auth_svc:${AUTH_DB_PASSWORD}@host.docker.internal:5432/agent_support
+    depends_on:
+      postgres: !reset null
+
+  orchestrator:
+    networks: [host-postgres]
+    environment:
+      DATABASE_URL: postgresql://orchestrator_svc:${ORCHESTRATOR_DB_PASSWORD}@host.docker.internal:5432/agent_support
+      MEMORY_DATABASE_URL: postgresql://orchestrator_svc:${ORCHESTRATOR_DB_PASSWORD}@host.docker.internal:5432/agent_support
+    depends_on:
+      postgres: !reset null
+
+  orchestrator-worker:
+    networks: [host-postgres]
+    environment:
+      DATABASE_URL: postgresql://orchestrator_svc:${ORCHESTRATOR_DB_PASSWORD}@host.docker.internal:5432/agent_support
+      MEMORY_DATABASE_URL: postgresql://orchestrator_svc:${ORCHESTRATOR_DB_PASSWORD}@host.docker.internal:5432/agent_support
+    depends_on:
+      postgres: !reset null
+
+  orders-agent:
+    networks: [host-postgres]
+    environment:
+      MEMORY_DATABASE_URL: postgresql://orders_agent_svc:${ORDERS_AGENT_DB_PASSWORD}@host.docker.internal:5432/agent_support
+    depends_on:
+      postgres: !reset null
+
+  orders-tools:
+    networks: [host-postgres]
+    environment:
+      DATABASE_URL: postgresql://orders_tools_svc:${ORDERS_TOOLS_DB_PASSWORD}@host.docker.internal:5432/agent_support
+    depends_on:
+      postgres: !reset null
+
+  audit:
+    networks: [host-postgres]
+    environment:
+      DATABASE_URL: postgresql://audit_svc:${AUDIT_DB_PASSWORD}@host.docker.internal:5432/agent_support
+    depends_on:
+      postgres: !reset null
+
+  tools:
+    environment:
+      # The Docker test database is not the active database. Do not query it as the demo audit.
+      TEST_POSTGRES_URL: ""
+
+networks:
+  # Docker Desktop needs a non-internal bridge to reach the Windows host. Containers on
+  # this network can also reach other external addresses; do not use this in production.
+  host-postgres: {}

@@ -1,0 +1,318 @@
+# Eleven deployments. Only what differs between them is here; hardening.yaml adds the rest.
+#
+# CPU requests come from the load test: processor time per task and service, times tasks
+# per second at the busiest hour, with each pod at most 60% busy (scripts/capacity.py).
+# Agents mostly wait for models, so their memory and connections run out before their CPU.
+
+# ------------------------------------------------------------------------ gateway
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: gateway }
+spec:
+  selector: { matchLabels: { app: gateway } }
+  template:
+    metadata: { labels: { app: gateway } }
+    spec:
+      containers:
+        - name: app
+          image: gateway
+          env:
+            - { name: SERVICE_NAME, value: gateway }
+            - { name: AUTH_URL, value: "http://auth:8080" }
+            - { name: ORCHESTRATOR_URL, value: "http://orchestrator:8080" }
+            # One load balancer in front of us adds one entry to X-Forwarded-For. CHANGE
+            # this if a CDN comes first, or everybody shares the CDN's rate limit.
+            - { name: TRUSTED_PROXIES, value: "1" }
+            - { name: ALLOWED_ORIGINS, value: "https://app.example.com" } # CHANGE
+          resources:
+            requests: { cpu: 250m, memory: 160Mi }
+            limits: { memory: 384Mi }
+      volumes:
+        - { name: secrets, secret: { secretName: gateway-secrets, defaultMode: 0440 } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: gateway }
+spec:
+  selector: { app: gateway }
+  ports: [{ name: http, port: 8080 }]
+---
+# --------------------------------------------------------------------------- auth
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: auth }
+spec:
+  selector: { matchLabels: { app: auth } }
+  template:
+    metadata: { labels: { app: auth } }
+    spec:
+      containers:
+        - name: app
+          image: auth
+          env: [{ name: SERVICE_NAME, value: auth }]
+          resources:
+            # Memory: up to 8 password hashes at a time, 19 MiB each.
+            requests: { cpu: 500m, memory: 256Mi }
+            limits: { memory: 384Mi }
+      volumes:
+        - { name: secrets, secret: { secretName: auth-secrets, defaultMode: 0440 } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: auth }
+spec:
+  selector: { app: auth }
+  ports: [{ name: http, port: 8080 }]
+---
+# ------------------------------------------------- orchestrator: API and workers
+# Same image and identity, two jobs. The API takes questions and streams progress; the
+# workers run the lead agent and scale on the queue (scaling.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: orchestrator }
+spec:
+  selector: { matchLabels: { app: orchestrator } }
+  template:
+    metadata: { labels: { app: orchestrator } }
+    spec:
+      containers:
+        - name: app
+          image: orchestrator
+          env:
+            - { name: SERVICE_NAME, value: orchestrator }
+            - { name: GUARDRAILS_URL, value: "http://guardrails:8080" }
+            - { name: MAX_OPEN_TASKS, value: "2" } # per person
+            - { name: MAX_BACKLOG, value: "5000" } # tasks waiting; past this, "busy"
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { memory: 512Mi }
+      volumes:
+        - { name: secrets, secret: { secretName: orchestrator-secrets, defaultMode: 0440 } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: orchestrator }
+spec:
+  selector: { app: orchestrator }
+  ports: [{ name: http, port: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: orchestrator-worker }
+spec:
+  selector: { matchLabels: { app: orchestrator-worker } }
+  template:
+    metadata: { labels: { app: orchestrator-worker } }
+    spec:
+      containers:
+        - name: app
+          image: orchestrator
+          env:
+            - { name: SERVICE_NAME, value: orchestrator }
+            - { name: APP, value: "services.orchestrator.worker:app" }
+            - { name: GUARDRAILS_URL, value: "http://guardrails:8080" }
+            - { name: LLM_GATEWAY_URL, value: "http://llm-gateway:8080" }
+            - { name: HELP_AGENT_URL, value: "http://help-agent:8080" }
+            - { name: ORDERS_AGENT_URL, value: "http://orders-agent:8080" }
+            - { name: WORKER_CONCURRENCY, value: "40" } # tasks at once per pod
+            - { name: DRAIN_SECONDS, value: "60" } # on shutdown, time for running tasks
+          resources:
+            requests: { cpu: 500m, memory: 384Mi }
+            limits: { memory: 768Mi }
+      volumes:
+        - { name: secrets, secret: { secretName: orchestrator-secrets, defaultMode: 0440 } }
+---
+# ----------------------------------------------------------- specialist agents
+# The same image twice, as two deployments with different identities and rights.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: help-agent }
+spec:
+  selector: { matchLabels: { app: help-agent } }
+  template:
+    metadata: { labels: { app: help-agent } }
+    spec:
+      containers:
+        - name: app
+          image: specialist
+          env:
+            - { name: AGENT, value: help }
+            - { name: SERVICE_NAME, value: help-agent }
+            - { name: PUBLIC_URL, value: "http://help-agent:8080/" }
+            - { name: KB_TOOLS_URL, value: "http://kb-tools:8080/mcp/" }
+            - { name: GUARDRAILS_URL, value: "http://guardrails:8080" }
+            - { name: LLM_GATEWAY_URL, value: "http://llm-gateway:8080" }
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { memory: 512Mi }
+      volumes:
+        - { name: secrets, secret: { secretName: help-agent-secrets, defaultMode: 0440 } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: help-agent }
+spec:
+  selector: { app: help-agent }
+  ports: [{ name: http, port: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: orders-agent }
+spec:
+  selector: { matchLabels: { app: orders-agent } }
+  template:
+    metadata: { labels: { app: orders-agent } }
+    spec:
+      containers:
+        - name: app
+          image: specialist
+          env:
+            - { name: AGENT, value: orders }
+            - { name: SERVICE_NAME, value: orders-agent }
+            - { name: PUBLIC_URL, value: "http://orders-agent:8080/" }
+            - { name: ORDERS_TOOLS_URL, value: "http://orders-tools:8080/mcp/" }
+            - { name: GUARDRAILS_URL, value: "http://guardrails:8080" }
+            - { name: LLM_GATEWAY_URL, value: "http://llm-gateway:8080" }
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { memory: 512Mi }
+      volumes:
+        - { name: secrets, secret: { secretName: orders-agent-secrets, defaultMode: 0440 } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: orders-agent }
+spec:
+  selector: { app: orders-agent }
+  ports: [{ name: http, port: 8080 }]
+---
+# ----------------------------------------------------------- MCP tool servers
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: kb-tools }
+spec:
+  selector: { matchLabels: { app: kb-tools } }
+  template:
+    metadata: { labels: { app: kb-tools } }
+    spec:
+      containers:
+        - name: app
+          image: kb-tools
+          env:
+            - { name: SERVICE_NAME, value: kb-tools }
+            - { name: MCP_ALLOWED_HOSTS, value: "kb-tools:8080" }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 256Mi }
+      volumes:
+        - { name: secrets, secret: { secretName: kb-tools-secrets, defaultMode: 0440 } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kb-tools }
+spec:
+  selector: { app: kb-tools }
+  ports: [{ name: http, port: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: orders-tools }
+spec:
+  selector: { matchLabels: { app: orders-tools } }
+  template:
+    metadata: { labels: { app: orders-tools } }
+    spec:
+      containers:
+        - name: app
+          image: orders-tools
+          env:
+            - { name: SERVICE_NAME, value: orders-tools }
+            - { name: MCP_ALLOWED_HOSTS, value: "orders-tools:8080" }
+          resources:
+            requests: { cpu: 100m, memory: 160Mi }
+            limits: { memory: 256Mi }
+      volumes:
+        - { name: secrets, secret: { secretName: orders-tools-secrets, defaultMode: 0440 } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: orders-tools }
+spec:
+  selector: { app: orders-tools }
+  ports: [{ name: http, port: 8080 }]
+---
+# -------------------------------------------------------------- shared services
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: guardrails }
+spec:
+  selector: { matchLabels: { app: guardrails } }
+  template:
+    metadata: { labels: { app: guardrails } }
+    spec:
+      containers:
+        - name: app
+          image: guardrails
+          env:
+            - { name: SERVICE_NAME, value: guardrails }
+            - { name: LLM_GATEWAY_URL, value: "http://llm-gateway:8080" }
+          resources:
+            requests: { cpu: 250m, memory: 160Mi }
+            limits: { memory: 256Mi }
+      volumes:
+        - { name: secrets, secret: { secretName: guardrails-secrets, defaultMode: 0440 } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: guardrails }
+spec:
+  selector: { app: guardrails }
+  ports: [{ name: http, port: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: llm-gateway }
+spec:
+  selector: { matchLabels: { app: llm-gateway } }
+  template:
+    metadata: { labels: { app: llm-gateway } }
+    spec:
+      containers:
+        - name: app
+          image: llm-gateway
+          env:
+            - { name: SERVICE_NAME, value: llm-gateway }
+            - { name: LLM_ROUTES, value: anthropic }
+            - { name: DAILY_LIMIT_USD, value: "1000" } # CHANGE: your daily ceiling
+            - { name: TASK_LIMIT_USD, value: "0.05" } # one question, all agents together
+          resources:
+            requests: { cpu: 250m, memory: 192Mi }
+            limits: { memory: 384Mi }
+      volumes:
+        - { name: secrets, secret: { secretName: llm-gateway-secrets, defaultMode: 0440 } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: llm-gateway }
+spec:
+  selector: { app: llm-gateway }
+  ports: [{ name: http, port: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: audit }
+spec:
+  replicas: 2 # they share the queue; either can stop without losing an event
+  selector: { matchLabels: { app: audit } }
+  template:
+    metadata: { labels: { app: audit } }
+    spec:
+      containers:
+        - name: app
+          image: audit
+          env: [{ name: SERVICE_NAME, value: audit }]
+          resources:
+            requests: { cpu: 200m, memory: 128Mi }
+            limits: { memory: 256Mi }
+      volumes:
+        - { name: secrets, secret: { secretName: audit-secrets, defaultMode: 0440 } }

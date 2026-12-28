@@ -1,0 +1,13 @@
+# Route sets for the tests. The names after "mock/" are the ones that MockProvider
+# treats specially: down, overloaded, silent.
+routes:
+  normal: { fast: [mock/small], smart: [mock/large], judge: [mock/small] }
+  first_down: { fast: [mock/down, mock/small], smart: [mock/down, mock/large], judge: [mock/small] }
+  all_down: { fast: [mock/down], smart: [mock/down], judge: [mock/small] }
+  overloaded: { fast: [mock/overloaded, mock/small], smart: [mock/overloaded, mock/large], judge: [mock/small] }
+models:
+  mock/small: { input: 0.10, output: 0.50, max_output: 2048 }
+  mock/large: { input: 2.00, output: 10.00, max_output: 4096 }
+  mock/down: { input: 0.10, output: 0.50, max_output: 2048 }
+  mock/overloaded: { input: 0.10, output: 0.50, max_output: 2048 }
+  mock/silent: { input: 0.10, output: 0.50, max_output: 2048 }

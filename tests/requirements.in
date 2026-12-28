@@ -1,0 +1,10 @@
+# Tests import every service, so they need everything, plus the test tools.
+-r ../agents/requirements.in
+asyncpg
+argon2-cffi
+anthropic
+pyyaml
+pytest
+pytest-asyncio
+hypothesis
+ruff

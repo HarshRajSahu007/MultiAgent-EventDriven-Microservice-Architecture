@@ -1,0 +1,16 @@
+# Every service's public key. Not secret: anyone may read it. Each service checks every
+# token it receives against these keys, so this list decides who is who.
+# CHANGE: generate the key pairs (scripts/make_env.py shows how) and put the public keys
+# here; each private key goes only into that service's own Secret.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: trust-bundle }
+data:
+  bundle.json: |
+    {
+      "gateway": "BASE64-PUBLIC-KEY", "auth": "BASE64-PUBLIC-KEY",
+      "orchestrator": "BASE64-PUBLIC-KEY", "help-agent": "BASE64-PUBLIC-KEY",
+      "orders-agent": "BASE64-PUBLIC-KEY", "kb-tools": "BASE64-PUBLIC-KEY",
+      "orders-tools": "BASE64-PUBLIC-KEY", "guardrails": "BASE64-PUBLIC-KEY",
+      "llm-gateway": "BASE64-PUBLIC-KEY", "audit": "BASE64-PUBLIC-KEY"
+    }

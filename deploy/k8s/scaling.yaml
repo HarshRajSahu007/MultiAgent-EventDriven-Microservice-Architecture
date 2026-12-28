@@ -1,0 +1,231 @@
+# How many pods of each service, and on which signal they grow.
+#
+# The minimums cover the busiest hour of 100,000 customers (see scripts/capacity.py for
+# the numbers and the assumptions), and leave at least two pods if one fails.
+#
+# Agents spend most of their time waiting for models, so processor load says little
+# about them. They scale on the work itself:
+#   orchestrator-worker  tasks in the queue (KEDA, redis-streams)
+#   help/orders agents   agent runs in progress (KEDA, prometheus)
+# The rest are ordinary web services and scale on CPU.
+#
+# The limit that comes first is not here: it is how many requests and tokens per minute
+# the AI provider allows. More pods do not help against that.
+
+# --------------------------------------------------- lead agent workers: the queue
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: { name: orchestrator-worker }
+spec:
+  scaleTargetRef: { name: orchestrator-worker }
+  minReplicaCount: 3
+  maxReplicaCount: 40
+  pollingInterval: 10
+  cooldownPeriod: 300
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp: { stabilizationWindowSeconds: 0 }
+        scaleDown: { stabilizationWindowSeconds: 600 } # a pod that leaves hands back its tasks
+  triggers:
+    # Tasks being worked on. A pod runs 40 at once, so aim at 30: room for a burst.
+    - type: redis-streams
+      metadata:
+        address: redis.internal:6379 # CHANGE
+        enableTLS: "true"
+        stream: "lead:tasks"
+        consumerGroup: lead-workers
+        pendingEntriesCount: "30"
+      authenticationRef: { name: redis-auth }
+    # Tasks that nobody has taken yet: any backlog at all means "too few workers".
+    - type: redis-streams
+      metadata:
+        address: redis.internal:6379 # CHANGE
+        enableTLS: "true"
+        stream: "lead:tasks"
+        consumerGroup: lead-workers
+        lagCount: "10"
+        activationLagCount: "1"
+      authenticationRef: { name: redis-auth }
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata: { name: redis-auth }
+spec:
+  secretTargetRef:
+    - { parameter: password, name: keda-redis, key: password } # CHANGE: create this Secret
+---
+# ----------------------------------------------- specialists: agent runs in progress
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: { name: help-agent }
+spec:
+  scaleTargetRef: { name: help-agent }
+  minReplicaCount: 2
+  maxReplicaCount: 20
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior: { scaleDown: { stabilizationWindowSeconds: 600 } }
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring:9090 # CHANGE
+        query: sum(agent_runs_in_flight{namespace="agent-support", app="help-agent"})
+        threshold: "25"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: { name: orders-agent }
+spec:
+  scaleTargetRef: { name: orders-agent }
+  minReplicaCount: 2
+  maxReplicaCount: 20
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior: { scaleDown: { stabilizationWindowSeconds: 600 } }
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring:9090 # CHANGE
+        query: sum(agent_runs_in_flight{namespace="agent-support", app="orders-agent"})
+        threshold: "25"
+---
+# -------------------------------------------------------- web services: CPU
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: gateway }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: gateway }
+  minReplicas: 3
+  maxReplicas: 12
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+  behavior:
+    scaleUp: { stabilizationWindowSeconds: 0 } # a rush does not wait
+    scaleDown: { stabilizationWindowSeconds: 600 } # open event streams go with a pod
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: auth }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: auth }
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: orchestrator }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: orchestrator }
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+  behavior:
+    scaleDown: { stabilizationWindowSeconds: 600 }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: guardrails }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: guardrails }
+  minReplicas: 2
+  maxReplicas: 12
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: llm-gateway }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: llm-gateway }
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: kb-tools }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: kb-tools }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: orders-tools }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: orders-tools }
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+---
+# ------------------------------------------------------------ disruption budgets
+# Node maintenance takes one pod of each service at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: gateway }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: gateway } } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: auth }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: auth } } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: orchestrator }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: orchestrator } } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: orchestrator-worker }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: orchestrator-worker } } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: help-agent }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: help-agent } } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: orders-agent }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: orders-agent } } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: kb-tools }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: kb-tools } } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: orders-tools }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: orders-tools } } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: guardrails }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: guardrails } } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: llm-gateway }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: llm-gateway } } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: audit }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: audit } } }

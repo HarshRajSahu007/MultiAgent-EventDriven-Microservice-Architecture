@@ -1,0 +1,46 @@
+# Which model answers what, and what it costs.
+#
+# LLM_ROUTES picks one of the route sets below. Within a list, the first model is used
+# and the others are fallbacks, tried in order. To survive an outage of a whole
+# provider, put a model from a second provider in the list.
+#
+# Agents ask for a route, not a model: "smart" for the lead agent, which has to plan and
+# write the answer, "fast" for the specialists, whose work is narrow. Changing a model is
+# a change here, not in any agent.
+
+routes:
+  gpt-6-luna:
+    fast: [openai/gpt-6-luna]
+    smart: [openai/gpt-6-luna]
+    judge: [openai/gpt-6-luna]
+
+  mock: # no API key, no cost: for demos, tests and load tests
+    fast: [mock/small, mock/backup]
+    smart: [mock/large, mock/small]
+    judge: [mock/small]
+
+  anthropic: # needs ANTHROPIC_API_KEY
+    fast: [anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5]
+    smart: [anthropic/claude-sonnet-5-5, anthropic/claude-haiku-5-5]
+    judge: [anthropic/claude-haiku-5-5]
+
+  anthropic-economy: # every agent on the small model: about a twentieth of the cost
+    fast: [anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5]
+    smart: [anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5]
+    judge: [anthropic/claude-haiku-5-5]
+
+# US dollars per million tokens, which is the same number as millionths of a dollar
+# per token. Budgets are calculated from these, so keep them up to date.
+# Source: https://platform.claude.com/docs/en/about-claude/pricing (17 Dec 2026)
+models:
+  # OpenAI standard short-context pricing; input includes the higher cache-write rate.
+  # https://developers.openai.com/api/docs/models/gpt-6-luna
+  openai/gpt-6-luna: { input: 0.125, output: 0.50, max_output: 4096 }
+  anthropic/claude-haiku-5-5:
+    { input: 0.10, output: 0.50, max_output: 2048, effort: low, can_skip_thinking: true }
+  anthropic/claude-sonnet-5-5:
+    { input: 2.00, output: 10.00, max_output: 4096, effort: medium }
+  # The mock models pretend to cost the same, so that budgets can be tried out.
+  mock/small: { input: 0.10, output: 0.50, max_output: 2048 }
+  mock/large: { input: 2.00, output: 10.00, max_output: 4096 }
+  mock/backup: { input: 0.10, output: 0.50, max_output: 2048 }

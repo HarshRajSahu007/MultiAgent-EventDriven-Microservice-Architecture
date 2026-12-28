@@ -1,0 +1,269 @@
+# The whole platform on one computer.
+#
+#   python scripts/make_env.py
+#   docker compose up --build -d --wait
+#   docker compose run --rm tools python scripts/demo.py
+
+name: agent-support
+
+# Every container of ours starts with as few rights as possible. If someone does get
+# in, they find a read-only disk, no root, and no way to gain more rights.
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 200
+  mem_limit: 768m
+
+x-identity: &identity
+  ENVIRONMENT: ${ENVIRONMENT:?run scripts/make_env.py first}
+  TRUST_BUNDLE: ${TRUST_BUNDLE}
+  TRUST_BUNDLE_FILE: /nonexistent # in Kubernetes the bundle is a mounted ConfigMap
+  REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+
+x-backends: &needs-backends
+  postgres: { condition: service_healthy }
+  redis: { condition: service_healthy }
+
+services:
+  # ------------------------------------------------------------------ the front door
+  gateway:
+    <<: *service
+    build: { context: ., args: { SERVICE: gateway } }
+    ports: ["127.0.0.1:8080:8080"] # only this computer can reach it
+    networks: [edge, front, redis-net]
+    environment:
+      <<: *identity
+      SERVICE_NAME: gateway
+      SERVICE_PRIVATE_KEY: ${GATEWAY_PRIVATE_KEY}
+      AUTH_URL: http://auth:8080
+      ORCHESTRATOR_URL: http://orchestrator:8080
+    depends_on:
+      auth: { condition: service_healthy }
+      orchestrator: { condition: service_healthy }
+
+  auth:
+    <<: *service
+    build: { context: ., args: { SERVICE: auth } }
+    networks: [front, redis-net, postgres-net]
+    environment:
+      <<: *identity
+      SERVICE_NAME: auth
+      SERVICE_PRIVATE_KEY: ${AUTH_PRIVATE_KEY}
+      DATABASE_URL: postgresql://auth_svc:${AUTH_DB_PASSWORD}@postgres:5432/platform
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY}
+    depends_on: *needs-backends
+
+  # ------------------------------------------------------------------ the lead agent
+  orchestrator: # takes questions in, streams progress out; runs no agent itself
+    <<: *service
+    build: { context: ., args: { SERVICE: orchestrator } }
+    networks: [front, ai, redis-net, postgres-net]
+    environment: &lead
+      <<: *identity
+      SERVICE_NAME: orchestrator
+      SERVICE_PRIVATE_KEY: ${ORCHESTRATOR_PRIVATE_KEY}
+      DATABASE_URL: postgresql://orchestrator_svc:${ORCHESTRATOR_DB_PASSWORD}@postgres:5432/platform
+      MEMORY_DATABASE_URL: postgresql://orchestrator_svc:${ORCHESTRATOR_DB_PASSWORD}@postgres:5432/platform
+      MEMORY_KEY: ${LEAD_MEMORY_KEY}
+      GUARDRAILS_URL: http://guardrails:8080
+      LLM_GATEWAY_URL: http://llm-gateway:8080
+      HELP_AGENT_URL: http://help-agent:8080
+      ORDERS_AGENT_URL: http://orders-agent:8080
+    depends_on:
+      <<: *needs-backends
+      guardrails: { condition: service_healthy }
+
+  orchestrator-worker: # runs the lead agent; scale this one on the queue
+    <<: *service
+    build: { context: ., args: { SERVICE: orchestrator } }
+    networks: [ai, agents, redis-net, postgres-net]
+    environment:
+      <<: *lead
+      APP: services.orchestrator.worker:app
+    depends_on:
+      <<: *needs-backends
+      help-agent: { condition: service_healthy }
+      orders-agent: { condition: service_healthy }
+
+  # ------------------------------------------------------------------ specialists
+  help-agent: # reads public articles; no database login at all
+    <<: *service
+    build: { context: ., args: { SERVICE: specialist } }
+    networks: [agents, ai, kb, redis-net]
+    environment:
+      <<: *identity
+      AGENT: help
+      SERVICE_NAME: help-agent
+      SERVICE_PRIVATE_KEY: ${HELP_AGENT_PRIVATE_KEY}
+      PUBLIC_URL: http://help-agent:8080/
+      KB_TOOLS_URL: http://kb-tools:8080/mcp/
+      GUARDRAILS_URL: http://guardrails:8080
+      LLM_GATEWAY_URL: http://llm-gateway:8080
+    depends_on:
+      redis: { condition: service_healthy }
+      kb-tools: { condition: service_healthy }
+
+  orders-agent:
+    <<: *service
+    build: { context: ., args: { SERVICE: specialist } }
+    networks: [agents, ai, orders, redis-net, postgres-net]
+    environment:
+      <<: *identity
+      AGENT: orders
+      SERVICE_NAME: orders-agent
+      SERVICE_PRIVATE_KEY: ${ORDERS_AGENT_PRIVATE_KEY}
+      PUBLIC_URL: http://orders-agent:8080/
+      ORDERS_TOOLS_URL: http://orders-tools:8080/mcp/
+      GUARDRAILS_URL: http://guardrails:8080
+      LLM_GATEWAY_URL: http://llm-gateway:8080
+      MEMORY_DATABASE_URL: postgresql://orders_agent_svc:${ORDERS_AGENT_DB_PASSWORD}@postgres:5432/platform
+      MEMORY_KEY: ${ORDERS_MEMORY_KEY}
+    depends_on:
+      <<: *needs-backends
+      orders-tools: { condition: service_healthy }
+
+  # ------------------------------------------------------------------ MCP tool servers
+  kb-tools:
+    <<: *service
+    build: { context: ., args: { SERVICE: kb_tools } }
+    networks: [kb]
+    environment:
+      <<: *identity
+      SERVICE_NAME: kb-tools
+      SERVICE_PRIVATE_KEY: ${KB_TOOLS_PRIVATE_KEY}
+      MCP_ALLOWED_HOSTS: kb-tools:8080
+
+  orders-tools: # the only service that can change an order or refund one
+    <<: *service
+    build: { context: ., args: { SERVICE: orders_tools } }
+    networks: [orders, redis-net, postgres-net]
+    environment:
+      <<: *identity
+      SERVICE_NAME: orders-tools
+      SERVICE_PRIVATE_KEY: ${ORDERS_TOOLS_PRIVATE_KEY}
+      DATABASE_URL: postgresql://orders_tools_svc:${ORDERS_TOOLS_DB_PASSWORD}@postgres:5432/platform
+      MCP_ALLOWED_HOSTS: orders-tools:8080
+      DEMO_ORDERS: "on" # development only: gives every new person a few orders
+    depends_on: *needs-backends
+
+  # ------------------------------------------------------------------ shared services
+  guardrails: # sees text before it is redacted, so it can reach nothing but the model
+    <<: *service
+    build: { context: ., args: { SERVICE: guardrails } }
+    networks: [ai]
+    environment:
+      <<: *identity
+      SERVICE_NAME: guardrails
+      SERVICE_PRIVATE_KEY: ${GUARDRAILS_PRIVATE_KEY}
+      LLM_GATEWAY_URL: http://llm-gateway:8080
+
+  llm-gateway: # the only one with a way to the internet
+    <<: *service
+    build: { context: ., args: { SERVICE: llm_gateway } }
+    networks: [ai, redis-net, internet]
+    environment:
+      <<: *identity
+      SERVICE_NAME: llm-gateway
+      SERVICE_PRIVATE_KEY: ${LLM_GATEWAY_PRIVATE_KEY}
+      LLM_ROUTES: ${LLM_ROUTES:-mock}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DAILY_LIMIT_USD: ${DAILY_LIMIT_USD:-20}
+      TASK_LIMIT_USD: ${TASK_LIMIT_USD:-0.05}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-400}
+    depends_on:
+      redis: { condition: service_healthy }
+
+  audit:
+    <<: *service
+    build: { context: ., args: { SERVICE: audit } }
+    networks: [redis-net, postgres-net]
+    environment:
+      <<: *identity
+      SERVICE_NAME: audit
+      SERVICE_PRIVATE_KEY: ${AUDIT_PRIVATE_KEY}
+      DATABASE_URL: postgresql://audit_svc:${AUDIT_DB_PASSWORD}@postgres:5432/platform
+    depends_on: *needs-backends
+
+  # ------------------------------------------------------------------ storage
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [postgres-net]
+    environment:
+      POSTGRES_DB: platform
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      ORCHESTRATOR_DB_PASSWORD: ${ORCHESTRATOR_DB_PASSWORD}
+      ORDERS_AGENT_DB_PASSWORD: ${ORDERS_AGENT_DB_PASSWORD}
+      ORDERS_TOOLS_DB_PASSWORD: ${ORDERS_TOOLS_DB_PASSWORD}
+      AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD}
+    volumes:
+      - ./db:/docker-entrypoint-initdb.d:ro # 03_demo_data.sql is for development only
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP on purpose: while the setup scripts run, only the socket is open.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "platform"]
+      interval: 3s
+      retries: 20
+
+  redis: # task queue, events, A2A tasks, limits, budgets, audit queue: keep it all
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: >-
+      redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes
+      --maxmemory 512mb --maxmemory-policy noeviction
+    networks: [redis-net]
+    volumes: [redis:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 3s
+      retries: 20
+    environment: { REDIS_PASSWORD: "${REDIS_PASSWORD}" }
+
+  # ------------------------------------------------------------------ on demand
+  prometheus: # docker compose --profile monitoring up -d  ->  http://localhost:9090
+    image: prom/prometheus:v3.5.0
+    profiles: [monitoring]
+    ports: ["127.0.0.1:9090:9090"]
+    networks: [edge, front, ai, agents, kb, orders]
+    volumes: ["./deploy/prometheus:/etc/prometheus:ro"]
+
+  tools: # docker compose run --rm tools pytest
+    build: { context: ., dockerfile: tests/Dockerfile }
+    profiles: [tools]
+    networks: [edge, redis-net, postgres-net]
+    environment:
+      GATEWAY_URL: http://gateway:8080
+      TEST_POSTGRES_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      TEST_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+      # The tests start their own copy of every service, with database logins that the
+      # running services use too: so they must keep these passwords.
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      ORCHESTRATOR_DB_PASSWORD: ${ORCHESTRATOR_DB_PASSWORD}
+      ORDERS_AGENT_DB_PASSWORD: ${ORDERS_AGENT_DB_PASSWORD}
+      ORDERS_TOOLS_DB_PASSWORD: ${ORDERS_TOOLS_DB_PASSWORD}
+      AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD}
+
+# A container can only reach containers that share a network with it. The networks follow
+# the arrows in docs/architecture.svg, so a broken-into help-centre agent cannot even open
+# a connection to orders-tools or to the database.
+networks:
+  edge: # the published port of the gateway: requests come in, nothing goes out
+    # If localhost:8080 does not answer on your computer, remove the next line.
+    driver_opts: { com.docker.network.bridge.enable_ip_masquerade: "false" }
+  front: { internal: true } # gateway -> auth, orchestrator API
+  ai: { internal: true } # agents -> guardrails, LLM gateway
+  agents: { internal: true } # lead agent -> specialists (A2A)
+  kb: { internal: true } # help-centre agent -> kb-tools (MCP)
+  orders: { internal: true } # orders agent -> orders-tools (MCP)
+  redis-net: { internal: true }
+  postgres-net: { internal: true }
+  internet: # only for the LLM gateway
+
+volumes:
+  postgres:
+  redis:

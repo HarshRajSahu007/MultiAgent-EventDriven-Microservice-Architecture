@@ -1,0 +1,36 @@
+# kubectl apply -k deploy/k8s
+#
+# Before that: create the secrets (secrets.example.yaml shows which service gets what),
+# put the public keys in trust-bundle.yaml, install KEDA (keda.sh) for the queue-based
+# scaling, and change the places marked CHANGE.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: agent-support
+
+resources:
+  - namespace.yaml
+  - trust-bundle.yaml # everybody's public keys
+  - services.yaml # what runs
+  - scaling.yaml # how many of each
+  - network.yaml # who may talk to whom
+
+# The security settings are the same for every service, so they are written once and
+# applied to all Deployments. Nobody can forget them for a new service.
+patches:
+  - path: hardening.yaml
+    target: { kind: Deployment }
+
+labels:
+  - pairs: { part-of: agent-support }
+    includeTemplates: true
+
+images: # CHANGE: your registry, and a digest or a version instead of "latest"
+  - { name: gateway, newName: registry.example.com/agent-support/gateway, newTag: "1.0.0" }
+  - { name: auth, newName: registry.example.com/agent-support/auth, newTag: "1.0.0" }
+  - { name: orchestrator, newName: registry.example.com/agent-support/orchestrator, newTag: "1.0.0" }
+  - { name: specialist, newName: registry.example.com/agent-support/specialist, newTag: "1.0.0" }
+  - { name: kb-tools, newName: registry.example.com/agent-support/kb-tools, newTag: "1.0.0" }
+  - { name: orders-tools, newName: registry.example.com/agent-support/orders-tools, newTag: "1.0.0" }
+  - { name: guardrails, newName: registry.example.com/agent-support/guardrails, newTag: "1.0.0" }
+  - { name: llm-gateway, newName: registry.example.com/agent-support/llm-gateway, newTag: "1.0.0" }
+  - { name: audit, newName: registry.example.com/agent-support/audit, newTag: "1.0.0" }

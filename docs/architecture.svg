@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 740" role="img" font-family="Figtree, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" aria-label="Map of the platform. People reach the gateway, the only door in. The orchestrator API checks each question with the guardrails and puts it on a queue. A worker runs the lead agent, which asks the help-centre agent and the orders agent over A2A. Those agents use their tools over MCP: kb-tools for articles, orders-tools for orders and refunds. Every tool result is checked by the guardrails. All model calls go through the LLM gateway, the only door out. Every step is recorded by the audit service in Postgres.">
+<rect width="1120" height="740" rx="12" fill="#ffffff"/>
+<rect x="130" y="24" width="890" height="650" rx="24" fill="#eef1f4" stroke="#111418" stroke-width="3"/>
+<text x="154" y="640" font-size="17" font-weight="800" fill="#111418" text-anchor="start">Private network</text>
+<text x="154" y="661" font-size="16" font-weight="500" fill="#4a5360" text-anchor="start">one door in, one door out</text>
+<text x="60" y="60" font-size="17" font-weight="800" fill="#111418" text-anchor="middle">Internet</text>
+<text x="1068" y="154" font-size="17" font-weight="800" fill="#111418" text-anchor="middle">Internet</text>
+<path d="M60 340 H200" fill="none" stroke="#0a5cff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M200 340 H370" fill="none" stroke="#0a5cff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M370 340 H510" fill="none" stroke="#0a5cff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M510 340 H650" fill="none" stroke="#0a5cff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M650 340 H690 L820 210" fill="none" stroke="#00a05a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M650 340 H690 L820 470" fill="none" stroke="#00a05a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M820 210 H960" fill="none" stroke="#7a3cff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M820 470 H960" fill="none" stroke="#7a3cff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M960 470 V530 L890 600 H820" fill="none" stroke="#7a3cff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M200 340 V520" fill="none" stroke="#ffb400" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M370 340 V180 L440 110" fill="none" stroke="#e6261f" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M642 340 V182 L570 110 H440" fill="none" stroke="#e6261f" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M658 340 V182 L730 110" fill="none" stroke="#111418" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M820 210 V180 L750 110 H730" fill="none" stroke="#111418" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 11"/>
+<path d="M730 110 H1068" fill="none" stroke="#111418" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M510 340 V600" fill="none" stroke="#4a5360" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M510 600 H820" fill="none" stroke="#4a5360" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="285" y="324" font-size="15" font-weight="700" fill="#0a4fe0" text-anchor="middle">question</text>
+<text x="580" y="324" font-size="15" font-weight="700" fill="#0a4fe0" text-anchor="middle">task</text>
+<text x="706" y="260" font-size="15" font-weight="700" fill="#007a45" text-anchor="start">A2A</text>
+<text x="706" y="432" font-size="15" font-weight="700" fill="#007a45" text-anchor="start">A2A</text>
+<text x="890" y="200" font-size="15" font-weight="700" fill="#6a2ee8" text-anchor="middle">MCP</text>
+<text x="890" y="460" font-size="15" font-weight="700" fill="#6a2ee8" text-anchor="middle">MCP</text>
+<text x="356" y="160" font-size="15" font-weight="700" fill="#c91d17" text-anchor="end">every question,</text>
+<text x="356" y="178" font-size="15" font-weight="700" fill="#c91d17" text-anchor="end">every answer</text>
+<text x="582" y="132" font-size="15" font-weight="700" fill="#c91d17" text-anchor="end">every tool result</text>
+<text x="668" y="200" font-size="15" font-weight="700" fill="#111418" text-anchor="start">model calls</text>
+<text x="214" y="440" font-size="15" font-weight="700" fill="#8a5a00" text-anchor="start">log in</text>
+<text x="522" y="470" font-size="15" font-weight="700" fill="#111418" text-anchor="start">what each step did</text>
+<g><circle cx="60" cy="340" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="60" y="291" font-size="20" font-weight="800" fill="#111418" text-anchor="middle">People</text>
+<text x="60" y="311" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">100,000</text>
+</g>
+<g><circle cx="200" cy="340" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="222" y="268" font-size="20" font-weight="800" fill="#111418" text-anchor="start">Gateway</text>
+<text x="222" y="288" font-size="15" font-weight="500" fill="#4a5360" text-anchor="start">checks logins, issues</text>
+<text x="222" y="306" font-size="15" font-weight="500" fill="#4a5360" text-anchor="start">task tokens, grants</text>
+</g>
+<g><circle cx="200" cy="520" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="225" y="526" font-size="20" font-weight="800" fill="#111418" text-anchor="start">Auth</text>
+<text x="225" y="546" font-size="15" font-weight="500" fill="#4a5360" text-anchor="start">accounts, logins</text>
+</g>
+<g><circle cx="370" cy="340" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="370" y="384" font-size="20" font-weight="800" fill="#111418" text-anchor="middle">Orchestrator API</text>
+<text x="370" y="404" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">takes questions,</text>
+<text x="370" y="422" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">streams progress</text>
+</g>
+<g><circle cx="510" cy="340" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="510" y="291" font-size="20" font-weight="800" fill="#111418" text-anchor="middle">Queue</text>
+<text x="510" y="311" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">Redis streams</text>
+</g>
+<g><circle cx="650" cy="340" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="650" y="384" font-size="20" font-weight="800" fill="#111418" text-anchor="middle">Lead agent</text>
+<text x="650" y="404" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">LangGraph: plans,</text>
+<text x="650" y="422" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">asks, answers</text>
+</g>
+<g><circle cx="820" cy="210" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="838" y="254" font-size="20" font-weight="800" fill="#111418" text-anchor="start">Help-centre agent</text>
+<text x="838" y="274" font-size="15" font-weight="500" fill="#4a5360" text-anchor="start">articles only</text>
+</g>
+<g><circle cx="820" cy="470" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="796" y="514" font-size="20" font-weight="800" fill="#111418" text-anchor="end">Orders agent</text>
+<text x="796" y="534" font-size="15" font-weight="500" fill="#4a5360" text-anchor="end">orders, refunds</text>
+</g>
+<g><circle cx="960" cy="210" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="960" y="161" font-size="20" font-weight="800" fill="#111418" text-anchor="middle">kb-tools</text>
+<text x="960" y="181" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">MCP, read-only</text>
+</g>
+<g><circle cx="960" cy="470" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="960" y="421" font-size="20" font-weight="800" fill="#111418" text-anchor="middle">orders-tools</text>
+<text x="960" y="441" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">MCP: can refund</text>
+</g>
+<g><circle cx="440" cy="110" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="440" y="61" font-size="20" font-weight="800" fill="#111418" text-anchor="middle">Guardrails</text>
+<text x="440" y="81" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">checks in, between, out</text>
+</g>
+<g><circle cx="730" cy="110" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="730" y="61" font-size="20" font-weight="800" fill="#111418" text-anchor="middle">LLM gateway</text>
+<text x="730" y="81" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">the only way out</text>
+</g>
+<g><circle cx="1068" cy="110" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="1068" y="61" font-size="20" font-weight="800" fill="#111418" text-anchor="middle">AI model</text>
+<text x="1068" y="81" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">Claude</text>
+</g>
+<g><circle cx="510" cy="600" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="510" y="644" font-size="20" font-weight="800" fill="#111418" text-anchor="middle">Audit</text>
+<text x="510" y="664" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">every step, no words</text>
+</g>
+<g><circle cx="820" cy="600" r="15" fill="#ffffff" stroke="#111418" stroke-width="6.5"/>
+<text x="820" y="644" font-size="20" font-weight="800" fill="#111418" text-anchor="middle">Postgres</text>
+<text x="820" y="664" font-size="15" font-weight="500" fill="#4a5360" text-anchor="middle">orders, tasks, agent memory</text>
+</g>
+<path d="M40 712 h28" stroke="#0a5cff" stroke-width="7" stroke-linecap="round"/>
+<text x="78" y="717" font-size="14" font-weight="600" fill="#4a5360" text-anchor="start">question and answer</text>
+<path d="M233.1 712 h28" stroke="#00a05a" stroke-width="7" stroke-linecap="round"/>
+<text x="271.1" y="717" font-size="14" font-weight="600" fill="#4a5360" text-anchor="start">agent asks agent (A2A)</text>
+<path d="M446.9 712 h28" stroke="#7a3cff" stroke-width="7" stroke-linecap="round"/>
+<text x="484.9" y="717" font-size="14" font-weight="600" fill="#4a5360" text-anchor="start">agent uses tool (MCP)</text>
+<path d="M653.8 712 h28" stroke="#e6261f" stroke-width="7" stroke-linecap="round"/>
+<text x="691.8" y="717" font-size="14" font-weight="600" fill="#4a5360" text-anchor="start">guardrail checks</text>
+<path d="M826.1999999999999 712 h28" stroke="#111418" stroke-width="7" stroke-linecap="round"/>
+<text x="864.1999999999999" y="717" font-size="14" font-weight="600" fill="#4a5360" text-anchor="start">model calls</text>
+<path d="M964.0999999999999 712 h28" stroke="#4a5360" stroke-width="7" stroke-linecap="round"/>
+<text x="1002.0999999999999" y="717" font-size="14" font-weight="600" fill="#4a5360" text-anchor="start">audit trail</text>
+</svg>

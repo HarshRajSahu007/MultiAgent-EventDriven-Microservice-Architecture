@@ -1,0 +1,9 @@
+# Secrets and clutter must not end up in an image.
+.env
+.git
+.venv
+**/__pycache__
+.pytest_cache
+.hypothesis
+.ruff_cache
+docs

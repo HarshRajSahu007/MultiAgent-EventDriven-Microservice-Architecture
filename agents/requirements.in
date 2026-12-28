@@ -1,0 +1,14 @@
+# What every agent needs (see agents/)
+-r ../common/requirements.in
+redis
+langgraph
+langgraph-checkpoint-postgres
+langchain-core
+# langchain-mcp-adapters 0.3 supports MCP SDK 1.x only, so MCP stays below 2 for now.
+langchain-mcp-adapters
+mcp<2
+a2a-sdk[http-server]
+psycopg[binary]
+psycopg-pool
+pycryptodome
+jsonschema
